@@ -111,6 +111,7 @@ out vec4 fragColor;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const float PI = 3.141592653589793;
+const float MAX_CHROMA_GAIN = 2.5;
 
 float luma(vec3 c) {
   return c.r * LUMA.r + c.g * LUMA.g + c.b * LUMA.b;
@@ -361,7 +362,7 @@ void main() {
   // 3. Shadows, highlights, HDR against the smooth luminance base
   if (runs(3.0) && (uLocal.x != 0.0 || uLocal.y != 0.0 || uLocal.z != 0.0)) {
     float l = luma(c);
-    if (l > 1e-5) {
+    {
       float base = max(luma(decodeState(bilinearBase(centre / uFieldK.x, uFieldSize0.xy, uFlip.x).rgb)), 1e-4);
       float target = l;
       float ws = 1.0 - smoothstep01(0.0, 0.55, base);
@@ -380,7 +381,10 @@ void main() {
         float compressed = pow(base, 1.0 - 0.45 * hdr) * pow(0.45, 0.45 * hdr);
         target = target * (1.0 - hdr) + compressed * pow(detail, 1.0 + 0.25 * hdr) * hdr;
       }
-      c *= target / l;
+      // Colour differences grow by at most MAX_CHROMA_GAIN (same as the web pipeline),
+      // so near-black noise stays grey; pure black gets the lift too
+      float kc = l > 1e-5 ? min(target / l, MAX_CHROMA_GAIN) : MAX_CHROMA_GAIN;
+      c = vec3(target) + (c - vec3(l)) * kc;
     }
   }
   // 4. Clarity

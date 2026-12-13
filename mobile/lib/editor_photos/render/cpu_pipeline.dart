@@ -187,6 +187,11 @@ RgbImage applyGeometry(
 
 const toneLutSize = 4096;
 
+/// Local tone (shadows, highlights, HDR) amplifies colour differences by at most this
+/// much, so dark noise stays grey instead of turning into colour blotches. Same value
+/// as MAX_CHROMA_GAIN in the web pipeline and the shader.
+const maxChromaGain = 2.5;
+
 Float32List buildToneLut(Map<String, double> adjust) {
   final lut = Float32List(toneLutSize + 1);
   final b = adjust['brightness']! * Cal.brightness;
@@ -279,9 +284,6 @@ RgbImage _applyTone(RgbImage img, Recipe recipe, EditorMasks? masks) {
     final hdrBase = math.pow(0.45, 0.45 * hdr).toDouble();
     for (var p = 0, j = 0; p < n; p++, j += 3) {
       final l = lum[p];
-      if (l <= 1e-5) {
-        continue;
-      }
       final base = math.max(base0[p], 1e-4);
       var target = l;
       final ws = 1 - smoothstep(0, 0.55, base);
@@ -298,10 +300,12 @@ RgbImage _applyTone(RgbImage img, Recipe recipe, EditorMasks? masks) {
         final compressed = math.pow(base, 1 - 0.45 * hdr) * hdrBase;
         target = target * (1 - hdr) + compressed * math.pow(detail, 1 + 0.25 * hdr) * hdr;
       }
-      final k = target / l;
-      data[j] *= k;
-      data[j + 1] *= k;
-      data[j + 2] *= k;
+      // Reach the target luminance, but amplify the colour difference by at most
+      // maxChromaGain, so near-black noise stays grey; pure black gets the lift too
+      final kc = l > 1e-5 ? math.min(target / l, maxChromaGain) : maxChromaGain;
+      data[j] = target + (data[j] - l) * kc;
+      data[j + 1] = target + (data[j + 1] - l) * kc;
+      data[j + 2] = target + (data[j + 2] - l) * kc;
     }
   }
 
